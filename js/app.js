@@ -23,7 +23,6 @@ function showMeta(meta) {
   const bar = document.getElementById("meta-bar");
   const parts = [
     `<strong>${meta.universe}</strong>`,
-    `${meta.priced}/${meta.count} priced`,
     `prices ${meta.priceStart} → ${meta.priceEnd}`,
     `updated ${meta.updated}`,
     `source: ${meta.source}`,

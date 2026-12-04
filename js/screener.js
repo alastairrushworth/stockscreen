@@ -24,36 +24,60 @@ const Screener = (() => {
       const b = document.createElement("button");
       b.className = "preset-btn";
       b.textContent = name;
-      b.onclick = () => { applyPreset(name); setActivePreset(b); };
+      b.onclick = () => applyPreset(name);
       presetBox.appendChild(b);
     }
 
-    // Metric checkboxes grouped by family
+    // One dropdown per metric family, each holding that family's checkboxes
     const metricBox = el("metric-toggles");
     metricBox.innerHTML = "";
     for (const group of METRIC_GROUPS) {
       const groupMetrics = METRICS.filter((m) => m.group === group && m.rankable !== false);
       if (!groupMetrics.length) continue;
-      const wrap = document.createElement("div");
-      wrap.className = "metric-group";
-      wrap.innerHTML = `<div class="metric-group-title">${group}</div>`;
+      const dd = document.createElement("div");
+      dd.className = "dd";
+      dd.dataset.group = group;
+      dd.innerHTML =
+        `<button type="button" class="dd-btn">${group}<span class="dd-count"></span>` +
+        `<span class="dd-caret">▼</span></button>` +
+        `<div class="dd-panel"><div class="dd-actions">` +
+        `<button type="button" data-act="all">All</button>` +
+        `<button type="button" data-act="none">None</button></div></div>`;
+      const panel = dd.querySelector(".dd-panel");
       for (const m of groupMetrics) {
-        const id = "mt_" + m.key;
         const lab = document.createElement("label");
         lab.className = "metric-check";
+        lab.title = m.betterLow ? "Lower is better" : "Higher is better";
         lab.innerHTML =
-          `<input type="checkbox" id="${id}" data-key="${m.key}"> ` +
+          `<input type="checkbox" data-key="${m.key}"> ` +
           `<span>${m.label}</span>` +
           `<span class="dir">${m.betterLow ? "↓" : "↑"}</span>`;
         lab.querySelector("input").onchange = (e) => {
           if (e.target.checked) active.add(m.key);
           else active.delete(m.key);
-          render();
+          metricsChanged();
         };
-        wrap.appendChild(lab);
+        panel.appendChild(lab);
       }
-      metricBox.appendChild(wrap);
+      panel.querySelectorAll(".dd-actions button").forEach((btn) => {
+        btn.onclick = () => {
+          const on = btn.dataset.act === "all";
+          for (const m of groupMetrics) on ? active.add(m.key) : active.delete(m.key);
+          syncChecks();
+          metricsChanged();
+        };
+      });
+      dd.querySelector(".dd-btn").onclick = (e) => {
+        e.stopPropagation();
+        const wasOpen = dd.classList.contains("open");
+        closeDropdowns();
+        if (!wasOpen) dd.classList.add("open");
+      };
+      panel.onclick = (e) => e.stopPropagation();
+      metricBox.appendChild(dd);
     }
+    document.addEventListener("click", closeDropdowns);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDropdowns(); });
 
     // Sector filter
     const sectors = [...new Set(rows.map((r) => r.sector).filter(Boolean))].sort();
@@ -68,22 +92,40 @@ const Screener = (() => {
     el("export-csv").onclick = exportCsv;
   }
 
-  function setActivePreset(btn) {
-    document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("on"));
-    if (btn) btn.classList.add("on");
+  function closeDropdowns() {
+    document.querySelectorAll("#metric-toggles .dd.open")
+      .forEach((d) => d.classList.remove("open"));
+  }
+
+  function syncChecks() {
+    document.querySelectorAll("#metric-toggles input").forEach((cb) => {
+      cb.checked = active.has(cb.dataset.key);
+    });
+  }
+
+  // Refresh per-dropdown counts and highlight the preset matching the
+  // current selection exactly (none if it's a custom mix).
+  function syncMetricUi() {
+    document.querySelectorAll("#metric-toggles .dd").forEach((dd) => {
+      const n = METRICS.filter((m) => m.group === dd.dataset.group && active.has(m.key)).length;
+      dd.querySelector(".dd-count").textContent = n ? ` ·${n}` : "";
+      dd.classList.toggle("has", n > 0);
+    });
+    document.querySelectorAll(".preset-btn").forEach((b) => {
+      const p = PRESETS[b.textContent];
+      b.classList.toggle("on", p.length === active.size && p.every((k) => active.has(k)));
+    });
+  }
+
+  function metricsChanged() {
+    syncMetricUi();
+    render();
   }
 
   function applyPreset(name) {
     active = new Set(PRESETS[name]);
-    // sync checkboxes
-    document.querySelectorAll("#metric-toggles input").forEach((cb) => {
-      cb.checked = active.has(cb.dataset.key);
-    });
-    // mark the matching preset button active
-    document.querySelectorAll(".preset-btn").forEach((b) => {
-      b.classList.toggle("on", b.textContent === name);
-    });
-    render();
+    syncChecks();
+    metricsChanged();
   }
 
   function filtered() {
@@ -155,8 +197,6 @@ const Screener = (() => {
 
     el("screen-table").innerHTML =
       `<thead>${thead}</thead><tbody>${body}</tbody>`;
-    el("screen-count").textContent =
-      `${shown.length} of ${data.length} stocks (${active.size} metrics)`;
 
     // wire header sorting
     el("screen-table").querySelectorAll("th").forEach((th) => {

@@ -129,7 +129,7 @@ daily and fundamentals weekly.
 ## Project layout
 
 ```
-index.html                  # UI shell (Screener / Backtest / About tabs)
+index.html                  # UI shell (Screener / Backtest tabs)
 css/style.css
 js/util.js                  # stats + formatting helpers
 js/metrics.js               # metric, preset & factor registries
