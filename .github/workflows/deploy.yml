@@ -1,29 +1,44 @@
 name: Deploy to GitHub Pages
 
 on:
-  # Redeploy on every push to main — including the scheduled data updates.
+  # Redeploy on every push to main.
   push:
+    branches: [main]
+  # ...and after each data update. That job commits with GITHUB_TOKEN, and
+  # GitHub doesn't let those pushes trigger workflows, so without this the
+  # nightly data only went live on the next manual push.
+  workflow_run:
+    workflows: ["Update data"]
+    types: [completed]
     branches: [main]
   # Allow manual runs from the Actions tab.
   workflow_dispatch:
-
-# Permissions required to deploy to GitHub Pages.
-permissions:
-  contents: read
-  pages: write
-  id-token: write
 
 # Allow one concurrent deployment; don't cancel an in-progress one.
 concurrency:
   group: pages
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
+  # Same build and browser test as pull requests. Deploy only if it passes.
+  test:
+    # Skip when the data update itself failed (nothing new to deploy).
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    uses: ./.github/workflows/ci.yml
+
   deploy:
+    needs: test
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -31,12 +46,53 @@ jobs:
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
+      # Give CSS/JS URLs a content hash (js/app.js?v=<hash>). Cloudflare tells
+      # browsers to cache them for 4 hours, so without this a returning
+      # visitor runs old JS against the new page and data.
+      - name: Stamp asset versions
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/site"
+          version=$(scripts/stamp_assets.sh "$RUNNER_TEMP/site")
+          test "$version" = "${{ needs.test.outputs.asset-version }}"
+
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          # The whole repo root is the static site (index.html, css/, js/, data/).
-          path: .
+          path: ${{ runner.temp }}/site
 
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  # Check what visitors actually get, through Cloudflare. The edge caches
+  # index.html for up to 10 minutes, so wait for the new version to show up,
+  # then load the live page in a browser.
+  verify-live:
+    needs: [test, deploy]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Wait for the new version at the edge
+        env:
+          URL: https://alastairrushworth.com/stockscreen/
+          VERSION: ${{ needs.test.outputs.asset-version }}
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS "$URL" | grep -q "?v=$VERSION\""; then
+              echo "Live page references asset version $VERSION"; exit 0
+            fi
+            echo "Not live yet ($i/30); waiting 30s"; sleep 30
+          done
+          echo "Live page still doesn't reference $VERSION after 15 minutes" >&2
+          exit 1
+
+      - name: Browser smoke test on the live site
+        run: |
+          node tests/smoke.mjs https://alastairrushworth.com/stockscreen/ \
+            --expect-version "${{ needs.test.outputs.asset-version }}"

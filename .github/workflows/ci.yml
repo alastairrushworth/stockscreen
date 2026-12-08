@@ -1,0 +1,52 @@
+name: Test
+
+# Builds the site exactly as the deploy does (asset versions stamped) and loads
+# it in headless Chrome. Runs on pull requests, and deploy.yml calls it before
+# every deploy, so a broken page never reaches GitHub Pages.
+on:
+  pull_request:
+  workflow_call:
+    outputs:
+      asset-version:
+        description: Content hash stamped onto the CSS/JS URLs
+        value: ${{ jobs.test.outputs.asset-version }}
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    outputs:
+      asset-version: ${{ steps.stamp.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Syntax check
+        run: |
+          for f in js/*.js tests/*.mjs; do node --check "$f"; done
+          python -m py_compile scripts/*.py
+
+      - name: Build site with versioned assets
+        id: stamp
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/site"
+          version=$(scripts/stamp_assets.sh "$RUNNER_TEMP/site")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Asset version: $version"
+
+      - name: Browser smoke test
+        run: |
+          python -m http.server 8000 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" >/dev/null 2>&1 &
+          sleep 1
+          node tests/smoke.mjs http://127.0.0.1:8000/ --expect-version "${{ steps.stamp.outputs.version }}"
