@@ -17,7 +17,8 @@ client-side, with no server or database.
   metric and whether higher or lower is better. Hovering a company name shows
   what the company does.
 - **Auto-update**: `update-data.yml` runs every weekday after the US close and
-  commits fresh data back to the repo, which redeploys the site.
+  commits fresh data back to the repo; `deploy.yml` then tests and redeploys
+  the site.
 
 ## How it works
 
@@ -63,14 +64,41 @@ python scripts/fetch_data.py   # ~5–15 min for 500 tickers
 `fetch_data.py` writes `screen.json`, `descriptions.json` and `meta.json`, and
 refreshes `sitemap.xml`.
 
-### 3. Deploy on GitHub Pages
+### 3. Test
+
+```bash
+python -m http.server 8000 &
+node tests/smoke.mjs http://localhost:8000/   # needs Node 22+ and Chrome
+```
+
+The smoke test loads the page in headless Chrome and fails on any console
+error, failed request, empty table, missing tooltip, or CSS/JS asset without a
+`?v=` version. CI runs it on every pull request and before every deploy.
+
+### 4. Deploy on GitHub Pages
 
 1. Push to GitHub.
 2. **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-   `deploy.yml` publishes the repo root on every push to `main`.
+   `deploy.yml` runs on every push to `main` and after each successful
+   **Update data** run. It:
+   1. runs the same test as pull requests (`ci.yml`);
+   2. stamps a content hash onto the CSS/JS URLs in `index.html`
+      (`scripts/stamp_assets.sh`, turning `js/app.js?v=dev` into
+      `js/app.js?v=<hash>`), then publishes;
+   3. waits for the new version to appear through Cloudflare and runs the
+      smoke test against the live site.
 3. **Settings → Actions → General → Workflow permissions → Read and write** so
    the data job can commit.
 4. Trigger the first run from **Actions → Update data**.
+
+### Caching
+
+The site sits behind Cloudflare, which tells browsers to keep JS and CSS for
+4 hours and caches `index.html` at the edge for 10 minutes. Asset URLs must
+therefore change whenever the code does, or returning visitors run old JS
+against the new page. New stylesheets or scripts in `index.html` need the
+`?v=dev` suffix; the stamp script refuses to deploy without it. Data files are
+fetched with `cache: "no-cache"`, so they're always revalidated.
 
 ## Important limitations
 
@@ -103,8 +131,11 @@ js/app.js                   # data loading
 scripts/universe.py         # S&P 500 list loader
 scripts/fetch_data.py       # prices, fundamentals, descriptions (yfinance)
 scripts/make_sample.py      # synthetic sample-data generator
+scripts/stamp_assets.sh     # versions CSS/JS URLs at deploy time
 scripts/config.py
+tests/smoke.mjs             # headless-Chrome smoke test
 .github/workflows/update-data.yml  # weekdays after the US close
-.github/workflows/deploy.yml       # publish to GitHub Pages on push to main
+.github/workflows/ci.yml           # build + smoke test (PRs, and before deploy)
+.github/workflows/deploy.yml       # test, publish, verify live
 data/                       # generated JSON (committed by the job)
 ```
