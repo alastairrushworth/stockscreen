@@ -41,7 +41,7 @@ code {
 ::-webkit-scrollbar-thumb { background: var(--border); }
 ::-webkit-scrollbar-track { background: transparent; }
 
-/* ---- header / tabs ---- */
+/* ---- header ---- */
 header {
   display: flex;
   align-items: center;
@@ -64,23 +64,6 @@ header h1 {
 }
 header .sep { color: var(--muted); margin: 0 4px; font-weight: 400; }
 
-.tabs { display: flex; gap: 8px; }
-.tab {
-  background: transparent;
-  color: var(--muted);
-  border: none;
-  padding: 4px 4px;
-  cursor: pointer;
-  font-family: var(--mono);
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.tab::before { content: "["; color: var(--muted); margin-right: 2px; }
-.tab::after { content: "]"; color: var(--muted); margin-left: 2px; }
-.tab:hover { color: var(--fg); }
-.tab.on { color: var(--bright); }
-
 .meta-bar {
   padding: 6px 16px;
   font-size: 11.5px;
@@ -97,39 +80,6 @@ header .sep { color: var(--muted); margin: 0 4px; font-weight: 400; }
   color: var(--fg);
   border-bottom: 1px solid var(--border);
   border-left: 2px solid var(--neg);
-}
-
-/* ---- panels / layout ---- */
-.panel { display: none; }
-.panel.on { display: block; }
-
-.layout {
-  display: grid;
-  grid-template-columns: 260px 1fr;
-  gap: 14px;
-  padding: 14px 16px;
-  align-items: start;
-}
-@media (max-width: 860px) {
-  .layout { grid-template-columns: 1fr; }
-}
-
-.controls {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  padding: 12px;
-  position: sticky;
-  top: 12px;
-}
-.control-block { margin-bottom: 13px; }
-.control-block:last-child { margin-bottom: 0; }
-.control-label {
-  display: block;
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
-  margin-bottom: 5px;
 }
 
 select, input[type="text"] {
@@ -242,23 +192,6 @@ input[type="checkbox"] { accent-color: var(--fg); }
 
 .result-full { padding: 12px 16px; }
 
-.checkbox label { display: flex; align-items: center; gap: 7px; font-size: 12.5px; cursor: pointer; }
-
-button.primary-btn {
-  width: 100%;
-  background: transparent;
-  color: var(--bright);
-  border: 1px solid var(--fg);
-  border-radius: 0;
-  padding: 8px;
-  font-size: 12.5px;
-  font-weight: 600;
-  font-family: var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-}
-button.primary-btn:hover { background: var(--bright); color: var(--bg); }
 .ghost-btn {
   width: 100%;
   background: transparent;
@@ -274,9 +207,6 @@ button.primary-btn:hover { background: var(--bright); color: var(--bg); }
 
 /* ---- results ---- */
 .result { min-width: 0; }
-.muted { color: var(--muted); }
-.small { font-size: 11.5px; }
-
 .table-wrap {
   overflow-x: auto;
   border: 1px solid var(--border);
@@ -317,36 +247,31 @@ button.primary-btn:hover { background: var(--bright); color: var(--bg); }
 .data-table .pos { color: var(--pos); }
 .data-table .neg { color: var(--neg); }
 
-/* ---- backtest stats + chart ---- */
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 8px;
-  margin-bottom: 12px;
+/* ---- tooltips ---- */
+.data-table th:focus-visible {
+  outline: 1px solid var(--fg);
+  outline-offset: -1px;
+  color: var(--bright);
 }
-.stat {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  padding: 9px 11px;
-}
-.stat-k { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-.stat-v { font-size: 18px; font-weight: 700; margin-top: 2px; color: var(--bright); }
-.stat-v.pos { color: var(--pos); }
-.stat-v.neg { color: var(--neg); }
+.data-table td.name[data-tip] { cursor: help; }
 
-.chart-wrap {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  padding: 8px;
-}
-#equity-chart { width: 100%; height: 360px; display: block; }
-
-.warn {
-  background: rgba(223, 97, 93, 0.08);
+.tooltip {
+  position: fixed;
+  z-index: 50;
+  max-width: 360px;
+  padding: 8px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--muted);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
   color: var(--fg);
-  border: 1px solid var(--border);
-  border-left: 2px solid var(--neg);
-  padding: 9px 11px;
-  margin-bottom: 10px;
   font-size: 12px;
+  line-height: 1.5;
+  white-space: normal;
+  text-transform: none;
+  letter-spacing: normal;
+  pointer-events: none;
+  visibility: hidden;
 }
+.tooltip.on { visibility: visible; }
+.tooltip-title { color: var(--bright); font-weight: 600; margin-bottom: 3px; }
+.tooltip-note { color: var(--muted); font-size: 11px; margin-top: 5px; }

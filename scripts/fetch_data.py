@@ -7,18 +7,16 @@ writes compact JSON files into ``data/`` for the static frontend to consume.
 
 Outputs
 -------
-data/meta.json            run metadata (timestamp, counts, price window)
-data/screen.json          one record per ticker with all current metrics
-data/prices_monthly.json  month-end adjusted-close matrix for the backtest
-
-Historical point-in-time fundamentals (data/fundamentals_history.json) are built
-separately by build_history.py from SEC EDGAR. This job covers the live screener
-(current Yahoo fundamentals) and the price history that powers all backtests.
+data/meta.json          run metadata (timestamp, counts, latest price date)
+data/screen.json        one record per ticker with all current metrics
+data/descriptions.json  short "what the company does" text per ticker, loaded
+                        separately by the site because it's only needed on hover
 """
 
 import json
 import math
 import os
+import re
 import time
 from datetime import date, datetime, timezone
 
@@ -183,26 +181,31 @@ def fundamental_metrics(info):
     return rec
 
 
+# Split after sentence-ending punctuation followed by a capital, so "Apple Inc.
+# designs" or "U.S. states" don't count as sentence breaks.
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+
+
+def short_description(info):
+    """First sentence or two of Yahoo's business summary, sized for a tooltip."""
+    text = " ".join((info.get("longBusinessSummary") or "").split())
+    if not text:
+        return None
+    out = ""
+    for sentence in _SENTENCE_END.split(text):
+        if out and len(out) + 1 + len(sentence) > config.DESCRIPTION_MAX_CHARS:
+            break
+        out = f"{out} {sentence}".strip()
+        if len(out) >= config.DESCRIPTION_MIN_CHARS:
+            break
+    if len(out) > config.DESCRIPTION_MAX_CHARS:  # one very long first sentence
+        out = out[: config.DESCRIPTION_MAX_CHARS].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    return out
+
+
 # --------------------------------------------------------------------------- #
 # Assembly / output
 # --------------------------------------------------------------------------- #
-def build_monthly_matrix(close, yahoo_to_symbol):
-    """Resample daily closes to month-end and emit a compact JSON-ready dict."""
-    monthly = close.resample(config.MONTHLY_RULE).last().dropna(how="all")
-    dates = [d.strftime("%Y-%m-%d") for d in monthly.index]
-    series = {}
-    for col in monthly.columns:
-        sym = yahoo_to_symbol.get(col, col)
-        vals = []
-        for v in monthly[col].tolist():
-            if v is None or (isinstance(v, float) and math.isnan(v)):
-                vals.append(None)
-            else:
-                vals.append(round(float(v), config.PRICE_DECIMALS))
-        series[sym] = vals
-    return {"dates": dates, "series": series}
-
-
 def write_json(path, obj):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as fh:
@@ -213,8 +216,8 @@ def write_json(path, obj):
 def write_sitemap(last_modified):
     """Regenerate sitemap.xml so search engines see a fresh lastmod each run.
 
-    The frontend is a single-page app (screener/backtest/about are tabs), so the
-    sitemap lists the one canonical URL with the latest data date as lastmod.
+    The frontend is a single page, so the sitemap lists the one canonical URL
+    with the latest data date as lastmod.
     """
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -236,7 +239,6 @@ def main():
     today = date.today().isoformat()
     universe = get_universe()
     yahoo_tickers = universe["yahoo"].tolist()
-    yahoo_to_symbol = dict(zip(universe["yahoo"], universe["symbol"]))
 
     close = download_prices(yahoo_tickers)
 
@@ -244,10 +246,14 @@ def main():
     infos = fetch_fundamentals(yahoo_tickers)
 
     records = []
+    descriptions = {}
     for _, row in universe.iterrows():
         ytk, sym = row["yahoo"], row["symbol"]
         info = infos.get(ytk, {})
         fund = fundamental_metrics(info)
+        desc = short_description(info)
+        if desc:
+            descriptions[sym] = desc
 
         last_price = None
         pm = {k: None for k in
@@ -264,9 +270,8 @@ def main():
 
     with_price = sum(1 for r in records if r["price"] is not None)
     with_pe = sum(1 for r in records if r.get("pe") is not None)
-    log(f"Built {len(records)} records ({with_price} priced, {with_pe} with P/E)")
-
-    monthly = build_monthly_matrix(close, yahoo_to_symbol)
+    log(f"Built {len(records)} records ({with_price} priced, {with_pe} with P/E, "
+        f"{len(descriptions)} with descriptions)")
 
     meta = {
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
@@ -274,18 +279,17 @@ def main():
         "universe": "S&P 500",
         "count": len(records),
         "priced": with_price,
-        "priceStart": monthly["dates"][0] if monthly["dates"] else None,
-        "priceEnd": monthly["dates"][-1] if monthly["dates"] else None,
+        "priceDate": close.index[-1].strftime("%Y-%m-%d") if len(close) else None,
         "source": "Yahoo Finance via yfinance",
         "sample": False,
     }
 
     write_json(os.path.join(config.DATA_DIR, "screen.json"), records)
-    write_json(os.path.join(config.DATA_DIR, "prices_monthly.json"), monthly)
+    write_json(os.path.join(config.DATA_DIR, "descriptions.json"),
+               {"source": "Yahoo Finance business summary, shortened",
+                "descriptions": descriptions})
     write_json(os.path.join(config.DATA_DIR, "meta.json"), meta)
     write_sitemap(today)
-    # Historical point-in-time fundamentals (fundamentals_history.json) are
-    # built separately by build_history.py from SEC EDGAR.
     log("Done.")
 
 

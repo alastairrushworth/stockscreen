@@ -35,25 +35,14 @@ function zScores(vals) {
   );
 }
 
-// Compound annual growth rate from an equity multiple over `years`.
-function cagr(endMultiple, years) {
-  if (years <= 0 || endMultiple <= 0) return null;
-  return Math.pow(endMultiple, 1 / years) - 1;
-}
-
-// Largest peak-to-trough drawdown of an equity curve (array of multiples).
-function maxDrawdown(equity) {
-  let peak = -Infinity;
-  let mdd = 0;
-  for (const v of equity) {
-    if (v > peak) peak = v;
-    const dd = v / peak - 1;
-    if (dd < mdd) mdd = dd;
-  }
-  return mdd;
-}
-
 /* ---- formatting ---- */
+
+// Escape text for safe use inside HTML content or a double-quoted attribute.
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
 
 function fmtValue(v, type) {
   if (v == null || !isFinite(v)) return "–";
@@ -64,16 +53,4 @@ function fmtValue(v, type) {
     case "x": return v.toFixed(1);
     default: return v.toFixed(2);
   }
-}
-
-// Signed percentage with a class hook for colouring gains/losses.
-function fmtSignedPct(v) {
-  if (v == null || !isFinite(v)) return "–";
-  const s = (v * 100).toFixed(1) + "%";
-  return v >= 0 ? "+" + s : s;
-}
-
-function fmtMetric(row, key) {
-  const m = METRIC_BY_KEY[key];
-  return fmtValue(row[key], m ? m.fmt : "num");
 }

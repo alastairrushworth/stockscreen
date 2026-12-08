@@ -11,7 +11,7 @@ import config
 # (HTTP 403). Fetching via requests also uses its bundled CA certs, sidestepping
 # the missing-local-issuer SSL error on some Python installs.
 _USER_AGENT = (
-    "Mozilla/5.0 (compatible; stockscreen-backtest/1.0; "
+    "Mozilla/5.0 (compatible; stockscreen/1.0; "
     "+https://github.com/alastairrushworth/stockscreen)"
 )
 
