@@ -1,7 +1,10 @@
 name: Update data
 
 on:
-  # Weekdays at 23:00 UTC — after the US market has closed and settled.
+  # Weekdays at 23:00 UTC (6–7pm New York), after the US market has closed and
+  # Yahoo has the day's closing prices. No weekend runs, since markets are shut.
+  # On a weekday market holiday the run still succeeds: prices are unchanged
+  # and fundamentals and descriptions are refreshed.
   schedule:
     - cron: "0 23 * * 1-5"
   # Allow manual runs from the Actions tab.

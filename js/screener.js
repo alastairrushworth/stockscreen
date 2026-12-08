@@ -7,6 +7,7 @@ const Screener = (() => {
   let active = new Set();        // metric keys currently in the composite
   let sortKey = "_score";
   let sortDir = -1;              // -1 desc, 1 asc
+  let descriptions = {};         // ticker -> short business description
 
   const el = (id) => document.getElementById(id);
 
@@ -14,6 +15,16 @@ const Screener = (() => {
     rows = state.screen.map((r) => ({ ...r }));
     buildControls();
     applyPreset("Multi-Factor");
+  }
+
+  // Descriptions load after the table, so re-render once they arrive.
+  function setDescriptions(map) {
+    descriptions = map || {};
+    render();
+  }
+
+  function dirNote(m) {
+    return m.betterLow ? "↓ Lower is better" : "↑ Higher is better";
   }
 
   function buildControls() {
@@ -47,7 +58,10 @@ const Screener = (() => {
       for (const m of groupMetrics) {
         const lab = document.createElement("label");
         lab.className = "metric-check";
-        lab.title = m.betterLow ? "Lower is better" : "Higher is better";
+        lab.dataset.tipTitle = m.label;
+        lab.dataset.tip = m.desc;
+        lab.dataset.tipNote = dirNote(m);
+        lab.dataset.tipSide = "right";
         lab.innerHTML =
           `<input type="checkbox" data-key="${m.key}"> ` +
           `<span>${m.label}</span>` +
@@ -174,16 +188,18 @@ const Screener = (() => {
 
     const cols = columns();
     const thead = `<tr>${cols.map((c) =>
-      `<th data-key="${c.key}" class="${c.num ? "num" : ""} ${sortKey === c.key ? "sorted" : ""}">${c.label}${
-        sortKey === c.key ? (sortDir === -1 ? " ▼" : " ▲") : ""
-      }</th>`).join("")}</tr>`;
+      `<th data-key="${c.key}" class="${c.num ? "num" : ""} ${sortKey === c.key ? "sorted" : ""}"` +
+      ` tabindex="0" data-tip-title="${escapeHtml(c.label)}" data-tip="${escapeHtml(c.desc)}"` +
+      (c.note ? ` data-tip-note="${escapeHtml(c.note)}"` : "") +
+      `>${escapeHtml(c.label)}${sortKey === c.key ? (sortDir === -1 ? " ▼" : " ▲") : ""}</th>`
+    ).join("")}</tr>`;
 
     const body = shown.map((r, i) => {
       const cells = cols.map((c) => {
         if (c.key === "_rank") return `<td class="num rank">${i + 1}</td>`;
-        if (c.key === "ticker") return `<td class="ticker">${r.ticker}</td>`;
-        if (c.key === "name") return `<td class="name" title="${r.name}">${r.name}</td>`;
-        if (c.key === "sector") return `<td class="sector">${r.sector || "–"}</td>`;
+        if (c.key === "ticker") return `<td class="ticker">${escapeHtml(r.ticker)}</td>`;
+        if (c.key === "name") return nameCell(r);
+        if (c.key === "sector") return `<td class="sector">${escapeHtml(r.sector || "–")}</td>`;
         if (c.key === "_score")
           return `<td class="num score">${r._score == null ? "–" : r._score.toFixed(2)}</td>`;
         const m = METRIC_BY_KEY[c.key];
@@ -198,33 +214,55 @@ const Screener = (() => {
     el("screen-table").innerHTML =
       `<thead>${thead}</thead><tbody>${body}</tbody>`;
 
-    // wire header sorting
+    // wire header sorting (click, or Enter/Space when focused)
     el("screen-table").querySelectorAll("th").forEach((th) => {
       const key = th.dataset.key;
       if (!key) return;
-      th.onclick = () => {
+      const sortBy = () => {
         if (sortKey === key) sortDir *= -1;
         else { sortKey = key; sortDir = key === "ticker" || key === "name" ? 1 : -1; }
         render();
+        // keep keyboard focus on the same column after the re-render
+        el("screen-table").querySelector(`th[data-key="${key}"]`)?.focus();
+      };
+      th.onclick = sortBy;
+      th.onkeydown = (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sortBy(); }
       };
     });
   }
 
+  // Name cell: the tooltip shows the full name plus what the company does.
+  // Without a description it still shows the full name, since long names are
+  // truncated in the table.
+  function nameCell(r) {
+    const desc = descriptions[r.ticker];
+    const tip = desc
+      ? `data-tip-title="${escapeHtml(r.name)}" data-tip="${escapeHtml(desc)}"`
+      : `data-tip="${escapeHtml(r.name)}"`;
+    return `<td class="name" ${tip}>${escapeHtml(r.name)}</td>`;
+  }
+
   function columns() {
+    const metricCol = (k) => {
+      const m = METRIC_BY_KEY[k];
+      return { key: k, label: m.label, num: true, desc: m.desc,
+               note: m.rankable === false ? "" : dirNote(m) };
+    };
     const base = [
-      { key: "_rank", label: "#", num: true },
-      { key: "ticker", label: "Ticker" },
-      { key: "name", label: "Name" },
-      { key: "sector", label: "Sector" },
-      { key: "_score", label: "Score", num: true },
-      { key: "marketCap", label: "Mkt Cap", num: true },
-      { key: "price", label: "Price", num: true },
+      { key: "_rank", label: "#", num: true, desc: COLUMN_DESCS._rank },
+      { key: "ticker", label: "Ticker", desc: COLUMN_DESCS.ticker },
+      { key: "name", label: "Name", desc: COLUMN_DESCS.name },
+      { key: "sector", label: "Sector", desc: COLUMN_DESCS.sector },
+      { key: "_score", label: "Score", num: true, desc: COLUMN_DESCS._score },
+      metricCol("marketCap"),
+      metricCol("price"),
     ];
     // append active scoring metrics (skip ones already shown)
     const shownKeys = new Set(base.map((c) => c.key));
     for (const k of active) {
       if (shownKeys.has(k)) continue;
-      base.push({ key: k, label: METRIC_BY_KEY[k].label, num: true });
+      base.push(metricCol(k));
     }
     return base;
   }
@@ -250,5 +288,5 @@ const Screener = (() => {
     URL.revokeObjectURL(url);
   }
 
-  return { init };
+  return { init, setDescriptions };
 })();

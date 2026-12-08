@@ -100,19 +100,15 @@ def pct(a, b):
 
 def main():
     dates = month_ends(MONTHS)
-    series = {}
     records = []
-    funds = {}
 
     for sym, name, sector in SAMPLE:
         start = random.uniform(20, 300)
         drift = random.uniform(-0.002, 0.015)   # monthly log-drift
         vol = random.uniform(0.03, 0.11)        # monthly log-vol
         prices = random_walk(start, drift, vol)
-        series[sym] = prices
 
-        # Price-derived current metrics, computed from the monthly series so the
-        # screener and backtest are mutually consistent in the sample.
+        # Price-derived current metrics, computed from the monthly series.
         rets = [pct(prices[i - 1], prices[i]) for i in range(1, len(prices))]
         last12 = rets[-12:]
         mean12 = sum(last12) / len(last12)
@@ -154,61 +150,6 @@ def main():
         }
         records.append({"ticker": sym, "name": name, "sector": sector,
                         "price": prices[-1], **fund, **price_metrics})
-        funds[sym] = fund
-
-    # Build a synthetic *point-in-time* fundamentals history in the SAME schema
-    # the real SEC job produces: per ticker, a list of [filing_date, raw items]
-    # entries. Raw TTM/balance items are derived from the latest fundamentals
-    # and grown backwards through time; the browser turns them into ratios using
-    # the monthly price matrix. (The real history comes from build_history.py.)
-    OUTPUT_FIELDS = ["ni", "rev", "gp", "oi", "cfo", "capex", "div",
-                     "eq", "assets", "debt", "sh"]
-
-    def base_raw(sym):
-        f = funds[sym]
-        mc = f["marketCap"]
-        px_last = series[sym][-1]
-        sh = mc / px_last
-        ni = mc * f["earningsYield"]
-        eq = mc / f["pb"]
-        rev = mc / f["ps"]
-        assets = ni / f["roa"] if f["roa"] > 0 else eq * 2.2
-        fcf = f["fcfYield"] * mc
-        capex = abs(fcf) * 0.5 + mc * 0.005
-        return {
-            "ni": ni, "rev": rev,
-            "gp": f["grossMargin"] * rev, "oi": f["operMargin"] * rev,
-            "cfo": fcf + capex, "capex": capex, "div": f["divYield"] * mc,
-            "eq": eq, "assets": assets,
-            "debt": (f["debtToEquity"] / 100.0) * eq, "sh": sh,
-        }
-
-    def rnd(v):
-        return round(v, 4) if abs(v) < 1000 else round(v)
-
-    history_tickers = {}
-    for sym, _, _ in SAMPLE:
-        base = base_raw(sym)
-        g = random.uniform(1.02, 1.18)        # annual growth of the business
-        entries = []
-        for m in range(3, MONTHS, 3):         # quarterly filings
-            scale = g ** ((m - (MONTHS - 1)) / 12.0)   # <1 in the past
-            flow_scale = scale
-            obj = {}
-            for k in ("ni", "rev", "gp", "oi", "cfo", "capex", "div"):
-                obj[k] = rnd(base[k] * flow_scale)
-            for k in ("eq", "assets", "debt"):
-                obj[k] = rnd(base[k] * scale)
-            obj["sh"] = rnd(base["sh"])       # shares roughly constant
-            entries.append([dates[m], obj])
-        history_tickers[sym] = entries
-
-    history = {
-        "asOf": dates[-1],
-        "fields": OUTPUT_FIELDS,
-        "source": "synthetic sample (point-in-time)",
-        "tickers": history_tickers,
-    }
 
     meta = {
         "updated": "sample data — run the daily job for real data",
@@ -216,8 +157,7 @@ def main():
         "universe": "S&P 500 (sample subset)",
         "count": len(records),
         "priced": len(records),
-        "priceStart": dates[0],
-        "priceEnd": dates[-1],
+        "priceDate": dates[-1],
         "source": "synthetic sample",
         "sample": True,
     }
@@ -229,12 +169,8 @@ def main():
             json.dump(obj, fh, separators=(",", ":"))
 
     dump("screen.json", records)
-    dump("prices_monthly.json", {"dates": dates, "series": series})
     dump("meta.json", meta)
-    dump("fundamentals_history.json", history)
-    n_entries = sum(len(v) for v in history_tickers.values())
-    print(f"Wrote sample data for {len(records)} tickers, {MONTHS} months, "
-          f"{n_entries} point-in-time fundamental entries.")
+    print(f"Wrote sample data for {len(records)} tickers.")
 
 
 if __name__ == "__main__":
