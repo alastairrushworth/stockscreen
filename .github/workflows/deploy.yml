@@ -29,16 +29,13 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     uses: ./.github/workflows/ci.yml
 
-  deploy:
+  # Build and upload in one job, deploy in another. GitHub's artifact listing
+  # can lag a few seconds behind an upload (actions/deploy-pages#451, #458),
+  # so deploying straight after uploading in the same job sometimes finds
+  # nothing. A separate job adds that gap, and the deploy retries once.
+  build:
     needs: test
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -61,8 +58,28 @@ jobs:
         with:
           path: ${{ runner.temp }}/site
 
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url || steps.retry.outputs.page_url }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    steps:
       - name: Deploy to GitHub Pages
-        id: deployment
+        id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Wait before retrying
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+
+      - name: Retry deploy
+        id: retry
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
   # Check what visitors actually get, through Cloudflare. The edge caches
